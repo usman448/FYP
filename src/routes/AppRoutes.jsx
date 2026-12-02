@@ -11,6 +11,7 @@ import { ComplianceView } from "../features/compliance/Compliance";
 import { DashboardOverview } from "../features/dashboard/Dashboard";
 import { DepartmentsOrgCardsView, DepartmentsView } from "../features/departments/Departments";
 import { DevicesDeptCardsView, DevicesOrgCardsView } from "../features/devices/Devices";
+import { DeviceMapView } from "../features/deviceMap/DeviceMap";
 import { EmployeesOrgCardsView, EmployeesView } from "../features/employees/Employees";
 import { NotificationCenterView } from "../features/notifications/Notifications";
 import { OrganizationView, OrganizationsAdminView } from "../features/organizations/Organizations";
@@ -49,6 +50,7 @@ export default function AppRoutes({ page, setPage, token, user, devices, policie
       {page === "devices" && (user.is_super_admin
         ? <DevicesOrgCardsView token={token} policies={policies} showToast={showToast} user={user} />
         : <DevicesDeptCardsView token={token} policies={policies} organizationId={user.organization_id} showToast={showToast} user={user} />)}
+      {page === "devicemap" && (user.is_super_admin || user.role === "OrganizationAdmin" || user.role === "DepartmentManager") && <DeviceMapView token={token} user={user} policies={policies} showToast={showToast} />}
       {page === "policies" && (user.is_super_admin
         ? <PoliciesOrgCardsView token={token} showToast={showToast} onGlobalRefresh={loadPolicies} />
         : <PoliciesPageView token={token} organizationId={user.organization_id} showToast={showToast} onGlobalRefresh={loadPolicies} />)}
