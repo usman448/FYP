@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { sendCommand } from "../commands/commandService";
 import { getDevices, getGeofenceAlerts, removeGeofence, setGeofence } from "./deviceService";
+import { formatDateTime } from "../../utils/dateFormat";
 
 export function LocationPanel({ device, token, onCommandSent, readOnly }) {
   const [lastLat, setLastLat] = useState(device.last_lat);
@@ -63,10 +64,11 @@ export function LocationPanel({ device, token, onCommandSent, readOnly }) {
   async function handleSaveGeofence(e) {
     e.preventDefault();
     if (!geoLat || !geoLng || !geoRadius) { setGeoError("Latitude, longitude, and radius are all required"); return; }
+    if (!(Number(geoRadius) >= 1)) { setGeoError("Radius must be at least 1 meter"); return; }
     setSavingGeo(true);
     setGeoError("");
     try {
-      await setGeofence(token, device.device_uid, { lat: parseFloat(geoLat), lng: parseFloat(geoLng), radiusMeters: parseInt(geoRadius, 10) });
+      await setGeofence(token, device.device_uid, { lat: parseFloat(geoLat), lng: parseFloat(geoLng), radiusMeters: Math.round(Number(geoRadius)) });
       setGeoEnabled(true);
       onCommandSent("Geofence saved");
     } catch (err) {
@@ -105,7 +107,7 @@ export function LocationPanel({ device, token, onCommandSent, readOnly }) {
       {hasLocation ? (
         <>
           <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.4rem 0 0.8rem" }}>
-            Last reported: {lastAt ? new Date(lastAt).toLocaleString() : "—"} — <span className="mono">{lastLat.toFixed(5)}, {lastLng.toFixed(5)}</span>
+            Last reported: {lastAt ? formatDateTime(lastAt) : "—"} — <span className="mono">{lastLat.toFixed(5)}, {lastLng.toFixed(5)}</span>
             {" "}· <a href={googleMapsUrl} target="_blank" rel="noreferrer">Open in Google Maps</a>
           </p>
           <iframe
@@ -140,7 +142,7 @@ export function LocationPanel({ device, token, onCommandSent, readOnly }) {
           <input value={geoRadius} onChange={(e) => setGeoRadius(e.target.value)} placeholder="e.g. 200" type="number" />
           {geoRadius && Number(geoRadius) < 100 && (
             <p style={{ fontSize: "0.74rem", color: "var(--amber)", margin: "0.3rem 0 0" }}>
-              ⚠️ Android's geofencing isn't reliable below ~100m — GPS/Wi-Fi location accuracy alone can be off by 20-50m, so smaller radii often won't trigger.
+              ⚠️ Small radii (e.g. 15–50m) can be saved for testing/demos, but Android's geofencing isn't reliable below ~100m — GPS/Wi-Fi location accuracy alone can be off by 20-50m, so the alert may be delayed or missed.
             </p>
           )}
           {geoError && <p className="error-text">{geoError}</p>}
@@ -166,7 +168,7 @@ export function LocationPanel({ device, token, onCommandSent, readOnly }) {
           <tbody>
             {alerts.map((a, i) => (
               <tr key={i}>
-                <td>{new Date(a.triggered_at).toLocaleString()}</td>
+                <td>{formatDateTime(a.triggered_at)}</td>
                 <td className="mono">{a.lat != null ? `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}` : "—"}</td>
               </tr>
             ))}

@@ -1,6 +1,7 @@
 // Policies page: list, search, filter, and actions (edit, assign, duplicate, enable/disable, delete). Super Admin sees an organization picker first.
 
 import { useEffect, useState } from "react";
+import { RefreshButton } from "../../components/common/RefreshButton";
 import { getAllOrganizations } from "../organizations/organizationService";
 import { PolicyAssignModal } from "./PolicyAssignment";
 import { PolicyFormModal } from "./PolicyForm";
@@ -11,8 +12,9 @@ import {
   setPolicyStatus,
   unassignPolicyFromAll,
 } from "./policyService";
+import { formatDate } from "../../utils/dateFormat";
 
-export function PoliciesPageView({ token, organizationId, showToast, onGlobalRefresh, isSuperAdmin = false }) {
+export function PoliciesPageView({ token, organizationId, showToast, onGlobalRefresh, isSuperAdmin = false, onBack }) {
   const [policies, setPolicies] = useState([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
@@ -57,8 +59,11 @@ export function PoliciesPageView({ token, organizationId, showToast, onGlobalRef
   }
 
   async function handleToggleStatus(policy) {
+    const disabling = policy.status === "active";
+    if (disabling && !window.confirm(`Disable "${policy.name}"? Its restrictions will be removed from every device it is assigned to (rules still needed by another active policy stay). The assignment is kept, so Enable applies it again.`)) return;
     try {
-      await setPolicyStatus(token, policy.id, policy.status === "active" ? "disabled" : "active");
+      const data = await setPolicyStatus(token, policy.id, disabling ? "disabled" : "active");
+      showToast(data.message);
       load();
       onGlobalRefresh && onGlobalRefresh();
     } catch (err) {
@@ -106,6 +111,7 @@ export function PoliciesPageView({ token, organizationId, showToast, onGlobalRef
     <section>
       <div className="dash-header-row">
         <h2 style={{ border: "none", margin: 0 }}>Policies</h2>
+        {onBack && <button className="ghost-dark" onClick={onBack}>← Back to Organizations</button>}
         {!isSuperAdmin && (
           <button onClick={() => { setEditingPolicy(null); setShowFormModal(true); }}>+ Create Policy</button>
         )}
@@ -145,7 +151,7 @@ export function PoliciesPageView({ token, organizationId, showToast, onGlobalRef
                 <td>{p.assigned_devices_count}</td>
                 <td>{p.assigned_departments_count}</td>
                 <td><span className={`badge ${p.status === "active" ? "active" : "suspended"}`}>{p.status}</span></td>
-                <td>{new Date(p.updated_at || p.created_at).toLocaleDateString()}</td>
+                <td>{formatDate(p.updated_at || p.created_at)}</td>
                 {!isSuperAdmin && (
                   <td className="actions">
                     <button onClick={() => { setEditingPolicy(p); setShowFormModal(true); }}>Edit</button>
@@ -198,22 +204,39 @@ export function PoliciesOrgCardsView({ token, showToast, onGlobalRefresh }) {
   const [error, setError] = useState("");
   const [selectedOrg, setSelectedOrg] = useState(null);
 
-  useEffect(() => {
-    getAllOrganizations(token, { limit: 100 }).then((data) => setOrgs(data.organizations)).catch((err) => setError(err.message)).finally(() => setLoading(false));
-  }, []);
+  function loadOrgs() {
+    return getAllOrganizations(token, { limit: 100 }).then((data) => setOrgs(data.organizations)).catch((err) => setError(err.message)).finally(() => setLoading(false));
+  }
+
+  useEffect(() => { loadOrgs(); }, []);
 
   if (selectedOrg) {
-    return <PoliciesPageView token={token} organizationId={selectedOrg.id} showToast={showToast} onGlobalRefresh={onGlobalRefresh} isSuperAdmin />;
+    return (
+      <PoliciesPageView
+        token={token}
+        organizationId={selectedOrg.id}
+        showToast={showToast}
+        onGlobalRefresh={onGlobalRefresh}
+        isSuperAdmin
+        onBack={() => { setSelectedOrg(null); loadOrgs(); }} // reload so counts are current
+      />
+    );
   }
 
   return (
     <section>
-      <h2>Policies — Select an Organization</h2>
+      <div className="dash-header-row">
+        <h2 style={{ border: "none", margin: 0 }}>Policies — Select an Organization</h2>
+        <RefreshButton onRefresh={loadOrgs} />
+      </div>
       {loading && <p>Loading...</p>}
       {error && <p className="error-text">{error}</p>}
       {!loading && orgs.map((org) => (
         <div key={org.id} className="report-card" style={{ cursor: "pointer", marginBottom: "0.8rem" }} onClick={() => setSelectedOrg(org)}>
-          <h4 style={{ margin: 0 }}>{org.name}</h4>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h4 style={{ margin: 0 }}>{org.name}</h4>
+            <span className="badge setup">{Number(org.policy_count) || 0} {Number(org.policy_count) === 1 ? "Policy" : "Policies"}</span>
+          </div>
           <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", margin: "0.3rem 0 0" }}>{org.code}</p>
         </div>
       ))}

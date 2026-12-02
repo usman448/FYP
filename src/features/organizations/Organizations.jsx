@@ -1,6 +1,7 @@
 // Organizations: Super Admin management view and the Org Admin's own organization view.
 
 import { useEffect, useState } from "react";
+import { RefreshButton } from "../../components/common/RefreshButton";
 import { OrgFormModal } from "./OrganizationForm";
 import {
   deleteOrganization,
@@ -57,12 +58,26 @@ export function OrganizationsAdminView({ token }) {
   }
 
   async function handleDelete(org) {
-    if (!window.confirm(`Delete "${org.name}"? This cannot be undone (blocked if it still has devices).`)) return;
+    const devices = Number(org.device_count) || 0;
+    const managers = Number(org.manager_count) || 0;
+    const employees = Math.max((Number(org.employee_count) || 0) - managers, 0);
+    const blockers = [];
+    if (devices > 0) blockers.push(`${devices} device${devices === 1 ? "" : "s"}`);
+    if (employees > 0) blockers.push(`${employees} employee${employees === 1 ? "" : "s"}`);
+    if (managers > 0) blockers.push(`${managers} manager${managers === 1 ? "" : "s"}`);
+    if (blockers.length > 0) {
+      window.alert(`Cannot delete "${org.name}".\n\nIt still has ${blockers.join(", ")}.\nPlease delete or remove them first, then try again.`);
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to delete "${org.name}"?\n\nThis will permanently remove the organization and its dashboard users from the database. This cannot be undone.`)) return;
+    setError("");
     try {
       await deleteOrganization(token, org.id);
       load();
     } catch (err) {
-      setError(err.message);
+      // Server-side block (e.g. records added since the list loaded) — show it as a popup too
+      window.alert(err.message);
+      load();
     }
   }
 
@@ -155,7 +170,7 @@ export function OrganizationView({ token }) {
   const [org, setOrg] = useState(null);
 
   function load() {
-    getMyOrganization(token).then((data) => setOrg(data)).catch(() => {});
+    return getMyOrganization(token).then((data) => setOrg(data)).catch(() => {});
   }
 
   useEffect(() => { load(); }, []);
@@ -166,6 +181,7 @@ export function OrganizationView({ token }) {
     <section>
       <div className="dash-header-row">
         <h2 style={{ border: "none", margin: 0 }}>{org.name}</h2>
+        <RefreshButton onRefresh={load} />
       </div>
       <div className="policy-panel">
         <div className="report-grid">

@@ -1,10 +1,12 @@
 // Audit logs: filters, stats, export (CSV/PDF). Super Admin picks an organization first.
 
 import { useEffect, useState } from "react";
+import { RefreshButton } from "../../components/common/RefreshButton";
 import { KpiCard } from "../../components/common/KpiCard";
 import { exportToCSV, exportToPDF } from "../../utils/exportUtils";
 import { getAllOrganizations } from "../organizations/organizationService";
 import { getAuditLogStats, getAuditLogs } from "./auditService";
+import { formatDateTime } from "../../utils/dateFormat";
 
 // [Role Badge] - Module, used to label who performed each audit event.
 // The backend attaches `role` (SuperAdmin / OrganizationAdmin /
@@ -25,12 +27,14 @@ export function AuditLogsOrgCardsView({ token }) {
   const [error, setError] = useState("");
   const [selectedOrg, setSelectedOrg] = useState(null);
 
-  useEffect(() => {
-    getAllOrganizations(token, { limit: 100 })
+  function load() {
+    return getAllOrganizations(token, { limit: 100 })
       .then((data) => setOrgs(data.organizations))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }
+
+  useEffect(() => { load(); }, []);
 
   if (selectedOrg) {
     return (
@@ -44,7 +48,10 @@ export function AuditLogsOrgCardsView({ token }) {
 
   return (
     <section>
-      <h2>Audit Logs — Select an Organization</h2>
+      <div className="dash-header-row">
+        <h2 style={{ border: "none", margin: 0 }}>Audit Logs — Select an Organization</h2>
+        <RefreshButton onRefresh={load} />
+      </div>
       {loading && <p>Loading...</p>}
       {error && <p className="error-text">{error}</p>}
       {!loading && orgs.length === 0 && <p className="empty-state">No organizations yet.</p>}
@@ -72,6 +79,7 @@ export function AuditLogsView({ token, organizationId, onBack }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [criticalOnly, setCriticalOnly] = useState(false);
   const [modules, setModules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -85,13 +93,14 @@ export function AuditLogsView({ token, organizationId, onBack }) {
     if (statusFilter) params.status = statusFilter;
     if (dateFrom) params.date_from = dateFrom;
     if (dateTo) params.date_to = dateTo;
+    if (criticalOnly) params.critical = "true";
     Promise.all([getAuditLogs(token, params), getAuditLogStats(token, organizationId)])
       .then(([l, s]) => { setLogs(l.logs); setTotal(l.total); setModules(l.modules); setStats(s); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }
 
-  useEffect(() => { load(); }, [page, moduleFilter, statusFilter, organizationId]);
+  useEffect(() => { load(); }, [page, moduleFilter, statusFilter, criticalOnly, organizationId]);
 
   function handleSearchSubmit(e) {
     e.preventDefault();
@@ -134,6 +143,10 @@ export function AuditLogsView({ token, organizationId, onBack }) {
           <option value="success">Success</option>
           <option value="failure">Failed</option>
         </select>
+        <select value={criticalOnly ? "critical" : ""} onChange={(e) => { setCriticalOnly(e.target.value === "critical"); setPage(1); }}>
+          <option value="">All events</option>
+          <option value="critical">Critical security events only</option>
+        </select>
         <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
         <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
         <button type="submit">Filter</button>
@@ -141,14 +154,14 @@ export function AuditLogsView({ token, organizationId, onBack }) {
         <button
           type="button"
           className="ghost-dark"
-          onClick={() => exportToCSV("audit-logs", ["Time", "User", "Module", "Action", "Status", "IP"], logs.map((l) => [new Date(l.created_at).toLocaleString(), l.user_name || l.user_email || "System", auditModuleBadge(l), l.action, l.status, l.ip_address || "—"]))}
+          onClick={() => exportToCSV("audit-logs", ["Time", "User", "Module", "Action", "Status", "IP"], logs.map((l) => [formatDateTime(l.created_at), l.user_name || l.user_email || "System", auditModuleBadge(l), l.action, l.status, l.ip_address || "—"]))}
         >
           Export CSV
         </button>
         <button
           type="button"
           className="ghost-dark"
-          onClick={() => exportToPDF("audit-logs", "Audit Logs", ["Time", "User", "Module", "Action", "Status"], logs.map((l) => [new Date(l.created_at).toLocaleString(), l.user_name || l.user_email || "System", auditModuleBadge(l), l.action, l.status]))}
+          onClick={() => exportToPDF("audit-logs", "Audit Logs", ["Time", "User", "Module", "Action", "Status"], logs.map((l) => [formatDateTime(l.created_at), l.user_name || l.user_email || "System", auditModuleBadge(l), l.action, l.status]))}
         >
           Export PDF
         </button>
@@ -166,7 +179,7 @@ export function AuditLogsView({ token, organizationId, onBack }) {
             {logs.map((l) => (
               <>
                 <tr key={l.id}>
-                  <td>{new Date(l.created_at).toLocaleString()}</td>
+                  <td>{formatDateTime(l.created_at)}</td>
                   <td>{l.user_name || l.user_email || "System"}</td>
                   <td>{auditModuleBadge(l)}</td>
                   <td>{l.action}</td>

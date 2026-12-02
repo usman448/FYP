@@ -11,7 +11,8 @@ import {
 import { AppsPanel } from "./DeviceApps";
 import { HistoryPanel } from "./DeviceCommandHistory";
 import { LocationPanel } from "./DeviceLocation";
-import { isDeviceOnline } from "./deviceUtils";
+import { enrollmentTypeLabel, isDeviceOnline } from "./deviceUtils";
+import { formatDateTime } from "../../utils/dateFormat";
 
 export function DeviceDetailsView({ device, token, policies, onCommandSent, onClose, readOnly }) {
   const [tab, setTab] = useState("general");
@@ -40,7 +41,7 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
     setSending(commandType);
     try {
       await sendCommand(token, device.device_uid, commandType, packageName);
-      onCommandSent(`${commandType} sent to ${device.employee_name || device.device_uid}`);
+      onCommandSent(`${commandType} sent to ${userName || device.device_uid}`);
       if (commandType === "lock") setIsLocked(true);
       if (commandType === "unlock") setIsLocked(false);
     } catch (err) {
@@ -52,13 +53,13 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
 
   async function handleWipe() {
     const confirmed = window.confirm(
-      `⚠️ This will PERMANENTLY ERASE all data on "${device.employee_name || device.device_uid}". This cannot be undone. Continue?`
+      `⚠️ This will PERMANENTLY ERASE all data on "${userName || device.device_uid}". This cannot be undone. Continue?`
     );
     if (!confirmed) return;
     setSending("wipe");
     try {
       await sendCommand(token, device.device_uid, "wipe");
-      onCommandSent(`Wipe command sent to ${device.employee_name || device.device_uid}`);
+      onCommandSent(`Wipe command sent to ${userName || device.device_uid}`);
     } catch (err) {
       onCommandSent(`Failed: ${err.message}`, true);
     } finally {
@@ -81,10 +82,14 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
   }
 
   async function handleUnassignPolicy() {
-    if (!window.confirm(`Remove the current policy from this device and reverse its restrictions (camera, Wi-Fi, kiosk, etc.)?`)) return;
+    const selected = policies.find((p) => String(p.id) === String(selectedPolicy));
+    const question = selected
+      ? `Remove only "${selected.name}" from this device and reverse what it enforces? Other assigned policies stay.`
+      : `Remove ALL policies from this device and reverse their restrictions (camera, Wi-Fi, kiosk, etc.)?`;
+    if (!window.confirm(question)) return;
     setSending("unassign_policy");
     try {
-      const data = await unassignDevicePolicy(token, device.device_uid);
+      const data = await unassignDevicePolicy(token, device.device_uid, selected ? selected.id : null);
       onCommandSent(data.message);
       loadCurrentPolicy();
     } catch (err) {
@@ -94,11 +99,14 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
     }
   }
 
+  // The employee the device is assigned to (joined from the employees table); falls back to the label typed at enrollment.
+  const userName = device.assigned_employee_name || device.employee_name;
+
   return (
     <section className="details-panel">
       <div className="history-header">
         <h2 style={{ border: "none", margin: 0 }}>
-          {device.employee_name || "Unassigned"} — <span className="mono">{device.device_uid}</span>
+          {userName || "Unassigned"} — <span className="mono">{device.device_uid}</span>
         </h2>
         <button className="ghost-dark" onClick={onClose}>Close</button>
       </div>
@@ -119,6 +127,12 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
         <div>
           <div className="table-scroll"><table style={{ marginBottom: "1.2rem" }}>
             <tbody>
+              <tr><td><strong>Assigned User</strong></td><td>{userName || "Unassigned"}</td></tr>
+              {device.assigned_employee_email && <tr><td><strong>User email</strong></td><td>{device.assigned_employee_email}</td></tr>}
+              {device.assigned_employee_phone && <tr><td><strong>User phone</strong></td><td>{device.assigned_employee_phone}</td></tr>}
+              {device.assigned_employee_designation && <tr><td><strong>User designation</strong></td><td>{device.assigned_employee_designation}</td></tr>}
+              <tr><td><strong>Department</strong></td><td>{device.department_name || "Unassigned"}</td></tr>
+              <tr><td><strong>Enrollment</strong></td><td>{enrollmentTypeLabel(device)}{device.enrollment_profile_name ? ` — ${device.enrollment_profile_name}` : ""}</td></tr>
               <tr><td><strong>Manufacturer</strong></td><td>{device.manufacturer || "—"}</td></tr>
               <tr><td><strong>Model</strong></td><td>{device.model || "—"}</td></tr>
               <tr><td><strong>Device ID</strong></td><td className="mono">{device.device_identifier || "—"}</td></tr>
@@ -129,8 +143,8 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
               <tr><td><strong>Network</strong></td><td>{device.network_info || "—"}</td></tr>
               <tr><td><strong>Battery</strong></td><td>{device.battery_level != null ? `${device.battery_level}%` : "—"}</td></tr>
               <tr><td><strong>Status</strong></td><td>{isDeviceOnline(device) ? "online" : "offline"}</td></tr>
-              <tr><td><strong>Last seen</strong></td><td>{device.last_seen ? new Date(device.last_seen).toLocaleString() : "—"}</td></tr>
-              <tr><td><strong>Enrolled</strong></td><td>{device.enrolled_at ? new Date(device.enrolled_at).toLocaleString() : "—"}</td></tr>
+              <tr><td><strong>Last seen</strong></td><td>{device.last_seen ? formatDateTime(device.last_seen) : "—"}</td></tr>
+              <tr><td><strong>Enrolled</strong></td><td>{device.enrolled_at ? formatDateTime(device.enrolled_at) : "—"}</td></tr>
             </tbody>
           </table></div>
           <div className="quick-actions">
@@ -197,7 +211,7 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
                         {p.kiosk_mode && "Kiosk "}
                       </span>
                     </span>
-                    <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{new Date(p.assigned_at).toLocaleString()}</span>
+                    <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{formatDateTime(p.assigned_at)}</span>
                   </li>
                 ))}
               </ul>
@@ -218,7 +232,7 @@ export function DeviceDetailsView({ device, token, policies, onCommandSent, onCl
                   {sending === "apply_policy" ? "Applying..." : "Apply policy"}
                 </button>
                 <button disabled={sending !== null} onClick={handleUnassignPolicy}>
-                  {sending === "unassign_policy" ? "Removing..." : "Unassign current policy"}
+                  {sending === "unassign_policy" ? "Removing..." : selectedPolicy ? "Unassign selected policy" : "Unassign all policies"}
                 </button>
               </div>
             </>

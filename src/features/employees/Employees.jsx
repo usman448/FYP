@@ -1,9 +1,13 @@
 // Employees: create, filter, edit, role / department / status changes, device assignment. Super Admin picks an organization first.
 
 import { useEffect, useState } from "react";
+import { RefreshButton } from "../../components/common/RefreshButton";
 import { getDepartments } from "../departments/departmentService";
 import { getDevices } from "../devices/deviceService";
 import { getAllOrganizations } from "../organizations/organizationService";
+import { PASSWORD_HINT, passwordRuleError } from "../../utils/passwordRules";
+import { EditEmployeeModal } from "./EditEmployeeModal";
+import { EmailVerify } from "../../components/common/EmailVerify";
 import { SetPasswordModal } from "./SetPasswordModal";
 import {
   assignEmployeeDevice,
@@ -13,6 +17,7 @@ import {
   deleteEmployee,
   getEmployees,
   setEmployeeStatus,
+  unassignEmployeeDevice,
 } from "./employeeService";
 
 export function EmployeesOrgCardsView({ token }) {
@@ -21,12 +26,14 @@ export function EmployeesOrgCardsView({ token }) {
   const [error, setError] = useState("");
   const [selectedOrg, setSelectedOrg] = useState(null);
 
-  useEffect(() => {
-    getAllOrganizations(token, { limit: 100 })
+  function load() {
+    return getAllOrganizations(token, { limit: 100 })
       .then((data) => setOrgs(data.organizations))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }
+
+  useEffect(() => { load(); }, []);
 
   if (selectedOrg) {
     return (
@@ -41,7 +48,10 @@ export function EmployeesOrgCardsView({ token }) {
 
   return (
     <section>
-      <h2>Employees — by Organization</h2>
+      <div className="dash-header-row">
+        <h2 style={{ border: "none", margin: 0 }}>Employees — by Organization</h2>
+        <RefreshButton onRefresh={load} />
+      </div>
       {loading && <p>Loading...</p>}
       {error && <p className="error-text">{error}</p>}
       {!loading && orgs.length === 0 && <p className="empty-state">No organizations yet.</p>}
@@ -66,6 +76,7 @@ export function EmployeesOrgCardsView({ token }) {
 export function EmployeesView({ token, organizationId, onBack, user }) {
   const canCreateEmployees = user?.role === "OrganizationAdmin";
   const isSuperAdmin = !!user?.is_super_admin;
+  const isManager = user?.role === "DepartmentManager"; // sees only their own department
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [total, setTotal] = useState(0);
@@ -80,6 +91,7 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
   const [lastName, setLastName] = useState("");
   const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
+  const [emailVerified, setEmailVerified] = useState(false);
   const [phone, setPhone] = useState("");
   const [designation, setDesignation] = useState("");
   const [role, setRole] = useState("Employee");
@@ -92,6 +104,7 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
   const [availableDevices, setAvailableDevices] = useState([]);
   const [acting, setActing] = useState(null);
   const [passwordModalEmployee, setPasswordModalEmployee] = useState(null);
+  const [editingEmployee, setEditingEmployee] = useState(null);
 
   function clearFieldError(field) {
     setFieldErrors((prev) => {
@@ -113,9 +126,9 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
     getEmployees(token, params).then((data) => { setEmployees(data.employees); setTotal(data.total); }).catch((err) => setError(err.message));
     const deptParams = organizationId ? { organization_id: organizationId, limit: 100 } : {};
     getDepartments(token, deptParams).then((data) => setDepartments(data.departments)).catch(() => {});
-    // Devices with no employee attached yet — the only ones that make sense to assign
-    getDevices(token, { organization_id: organizationId, department_id: "unassigned", limit: 200 })
-      .then((data) => setAvailableDevices(data.devices))
+    // Only devices with no employee attached are assignable; they are grouped per row (see deviceOptionsFor)
+    getDevices(token, { organization_id: organizationId, limit: 500 })
+      .then((data) => setAvailableDevices(data.devices.filter((d) => !d.assigned_employee_id)))
       .catch(() => {});
   }
 
@@ -134,11 +147,12 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
     if (!code.trim()) errors.code = "* Please fill this field";
     if (!email.trim()) errors.email = "* Please fill this field";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "* Please enter a valid email";
+    else if (!emailVerified) errors.email = "* Please verify this email (Send Code, then enter the code)";
     if (!deptId) errors.deptId = "* Please select a department";
     if (role === "DepartmentManager" && !managerPassword.trim()) {
-      errors.managerPassword = "* Please set a password (min 8 characters)";
-    } else if (role === "DepartmentManager" && managerPassword.trim().length < 8) {
-      errors.managerPassword = "* Password must be at least 8 characters";
+      errors.managerPassword = "* Please set a password (min 8 characters, letters and numbers)";
+    } else if (role === "DepartmentManager" && passwordRuleError(managerPassword.trim())) {
+      errors.managerPassword = `* ${passwordRuleError(managerPassword.trim())}`;
     }
     return errors;
   }
@@ -156,7 +170,7 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
         email: email.trim(), phone_number: phone.trim(), designation: designation.trim(),
         role, department_id: deptId, password: role === "DepartmentManager" ? managerPassword : undefined,
       });
-      setFirstName(""); setLastName(""); setCode(""); setEmail(""); setPhone(""); setDesignation(""); setRole("Employee"); setDeptId(""); setManagerPassword("");
+      setFirstName(""); setLastName(""); setCode(""); setEmail(""); setEmailVerified(false); setPhone(""); setDesignation(""); setRole("Employee"); setDeptId(""); setManagerPassword("");
       setFieldErrors({});
       load();
     } catch (err) {
@@ -170,8 +184,10 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
     const deviceUid = (deviceInputs[employeeId] || "").trim();
     if (!deviceUid) return;
     setActing(employeeId);
+    setError("");
     try {
       await assignEmployeeDevice(token, employeeId, deviceUid);
+      setDeviceInputs((prev) => ({ ...prev, [employeeId]: "" }));
       load();
     } catch (err) {
       setError(err.message);
@@ -197,6 +213,7 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
     setActing(employee.id);
     try {
       await changeEmployeeDepartment(token, employee.id, newDeptId);
+      setDeviceInputs((prev) => ({ ...prev, [employee.id]: "" })); // the "department devices" group changes with the department
       load();
     } catch (err) {
       setError(err.message);
@@ -208,27 +225,57 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
   async function handleRoleChange(employee, newRole) {
     let password;
     if (newRole === "DepartmentManager") {
-      password = window.prompt(`Set a dashboard login password for ${employee.name} (min 8 characters):`);
+      password = window.prompt(`Set a dashboard login password for ${employee.name} (${PASSWORD_HINT.toLowerCase()}):`);
       if (!password) return; // cancelled
+      const ruleError = passwordRuleError(password);
+      if (ruleError) { setError(ruleError); return; }
     }
     setActing(employee.id);
+    setError("");
     try {
       await changeEmployeeRole(token, employee.id, newRole, password);
-      load();
     } catch (err) {
       setError(err.message);
     } finally {
+      load(); // always re-sync the row, so the dropdown never shows a role that was not saved
+      setActing(null);
+    }
+  }
+
+  // Two groups for an employee row: devices with no department yet, and unassigned devices already in that row's department.
+  function deviceOptionsFor(employee) {
+    return {
+      pool: availableDevices.filter((d) => !d.department_id),
+      department: availableDevices.filter((d) => d.department_id && String(d.department_id) === String(employee.department_id)),
+    };
+  }
+  const deviceLabel = (d) => `${d.device_uid}${d.model ? ` — ${d.model}` : ""}`;
+
+  async function handleUnassignDevice(employee) {
+    if (!window.confirm(`Unassign ${employee.model || employee.device_uid} from ${employee.name}?`)) return;
+    setActing(employee.id);
+    setError("");
+    try {
+      await unassignEmployeeDevice(token, employee.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      load();
       setActing(null);
     }
   }
 
   async function handleDelete(employee) {
+    if (employee.device_uid) {
+      window.alert("Please unassign the employee's device before deleting this employee.");
+      return;
+    }
     if (!window.confirm(`Delete employee "${employee.name}"?`)) return;
     try {
       await deleteEmployee(token, employee.id);
       load();
     } catch (err) {
-      setError(err.message);
+      window.alert(err.message);
     }
   }
 
@@ -269,8 +316,9 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
               <input
                 type="email" placeholder="Email" value={email}
                 className={fieldErrors.email ? "input-error" : ""}
-                onChange={(e) => { setEmail(e.target.value); clearFieldError("email"); }}
+                onChange={(e) => { setEmail(e.target.value); setEmailVerified(false); clearFieldError("email"); }}
               />
+              <EmailVerify token={token} email={email} verified={emailVerified} onVerified={(v) => { setEmailVerified(v); clearFieldError("email"); }} />
               {fieldErrors.email && <p className="field-error">{fieldErrors.email}</p>}
             </div>
             <input type="text" placeholder="Phone (optional)" value={phone} onChange={(e) => setPhone(e.target.value)} />
@@ -283,7 +331,7 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
               <div className="field-group">
                 <input
                   type="password"
-                  placeholder="Dashboard password (min 8 characters)"
+                  placeholder="Dashboard password (8+ chars, letters & numbers)"
                   value={managerPassword}
                   className={fieldErrors.managerPassword ? "input-error" : ""}
                   onChange={(e) => { setManagerPassword(e.target.value); clearFieldError("managerPassword"); }}
@@ -314,20 +362,24 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
 
       <form onSubmit={handleSearchSubmit} className="policy-form" style={{ marginBottom: "1rem" }}>
         <input type="text" placeholder="Search employees..." value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={deptFilter} onChange={(e) => { setDeptFilter(e.target.value); setPage(1); }}>
-          <option value="">All departments</option>
-          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
+        {!isManager && (
+          <select value={deptFilter} onChange={(e) => { setDeptFilter(e.target.value); setPage(1); }}>
+            <option value="">All departments</option>
+            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        )}
         <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="">All statuses</option>
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
         </select>
-        <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
-          <option value="">All roles</option>
-          <option value="Employee">Employee</option>
-          <option value="DepartmentManager">Department Manager</option>
-        </select>
+        {!isManager && (
+          <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
+            <option value="">All roles</option>
+            <option value="Employee">Employee</option>
+            <option value="DepartmentManager">Department Manager</option>
+          </select>
+        )}
         <select value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="">Sort: Newest</option>
           <option value="name">Sort: Name</option>
@@ -362,8 +414,11 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
                 <td>{e.phone_number || "—"}</td>
                 {canCreateEmployees && (
                   <td>
+                    {/* A Department Manager's list hides departments that already have a manager (their own stays). */}
                     <select value={e.department_id} disabled={acting !== null} onChange={(ev) => handleDepartmentChange(e, ev.target.value)}>
-                      {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      {departments
+                        .filter((d) => e.role !== "DepartmentManager" || String(d.id) === String(e.department_id) || !d.manager_id)
+                        .map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                   </td>
                 )}
@@ -380,17 +435,31 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
                 <td><span className={`badge ${e.status === "active" ? "active" : "suspended"}`}>{e.status}</span></td>
                 {!isSuperAdmin && (
                   <td className="actions">
-                    {!e.device_uid && (
+                    {e.device_uid ? (
+                      <button disabled={acting !== null} onClick={() => handleUnassignDevice(e)}>Unassign Device</button>
+                    ) : (
                       <>
                         <select
-                          style={{ width: "150px" }}
+                          style={{ width: "190px" }}
                           value={deviceInputs[e.id] || ""}
                           onChange={(ev) => setDeviceInputs({ ...deviceInputs, [e.id]: ev.target.value })}
                         >
                           <option value="">Select device…</option>
-                          {availableDevices.map((d) => (
-                            <option key={d.id} value={d.device_uid}>{d.model || d.device_uid} {d.imei ? `(${d.imei.slice(-4)})` : ""}</option>
-                          ))}
+                          {(() => {
+                            const opts = deviceOptionsFor(e);
+                            return (
+                              <>
+                                <optgroup label="Unassigned Devices">
+                                  {opts.pool.length === 0 && <option disabled value="__none_pool">None available</option>}
+                                  {opts.pool.map((d) => <option key={d.id} value={d.device_uid}>{deviceLabel(d)}</option>)}
+                                </optgroup>
+                                <optgroup label="Department Unassigned Devices">
+                                  {opts.department.length === 0 && <option disabled value="__none_dept">None available</option>}
+                                  {opts.department.map((d) => <option key={d.id} value={d.device_uid}>{deviceLabel(d)}</option>)}
+                                </optgroup>
+                              </>
+                            );
+                          })()}
                         </select>
                         <button disabled={acting !== null || !deviceInputs[e.id]} onClick={() => handleAssignDevice(e.id)}>Assign</button>
                       </>
@@ -398,6 +467,9 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
                     <button disabled={acting !== null} onClick={() => handleToggleStatus(e)}>
                       {e.status === "active" ? "Suspend" : "Reinstate"}
                     </button>
+                    {canCreateEmployees && (
+                      <button disabled={acting !== null} onClick={() => setEditingEmployee(e)}>Edit</button>
+                    )}
                     <button disabled={acting !== null} onClick={() => setPasswordModalEmployee(e)}>Set Password</button>
                     {canCreateEmployees && (
                       <button className="danger" disabled={acting !== null} onClick={() => handleDelete(e)}>Delete</button>
@@ -418,6 +490,14 @@ export function EmployeesView({ token, organizationId, onBack, user }) {
         </div>
       )}
 
+      {editingEmployee && (
+        <EditEmployeeModal
+          employee={editingEmployee}
+          token={token}
+          onClose={() => setEditingEmployee(null)}
+          onSaved={() => { setEditingEmployee(null); load(); }}
+        />
+      )}
       {passwordModalEmployee && (
         <SetPasswordModal
           employee={passwordModalEmployee}

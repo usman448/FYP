@@ -10,6 +10,7 @@
 import {
   IconAlertTriangle,
   IconBarChart,
+  IconShieldAlert,
   IconBuilding,
   IconCheckCircle,
   IconDashboard,
@@ -25,6 +26,7 @@ import {
   IconZap,
   IconLayers,
   IconLock,
+  IconMap,
   IconSliders,
 } from "../components/icons";
 import { ROLES, getRoleName } from "./roles";
@@ -36,8 +38,10 @@ export function getNavItems(user) {
     { key: "departments", label: "Departments", icon: IconFolder, roles: [ROLES.SUPER_ADMIN, ROLES.ORG_ADMIN] },
     { key: "employees", label: "Employees", icon: IconUsers, roles: [ROLES.SUPER_ADMIN, ROLES.ORG_ADMIN, ROLES.DEPT_MANAGER] },
     { key: "devices", label: "Devices", icon: IconSmartphone, roles: [ROLES.SUPER_ADMIN, ROLES.ORG_ADMIN, ROLES.DEPT_MANAGER] },
+    { key: "devicemap", label: "Device Map", icon: IconMap, roles: [ROLES.SUPER_ADMIN, ROLES.ORG_ADMIN, ROLES.DEPT_MANAGER] },
     { key: "policies", label: "Policies", icon: IconShieldCheck, roles: [ROLES.SUPER_ADMIN, ROLES.ORG_ADMIN] },
     { key: "activity", label: "Audit Logs", icon: IconScroll, roles: [ROLES.SUPER_ADMIN, ROLES.ORG_ADMIN] },
+    { key: "critical", label: "Critical Security Events", icon: IconShieldAlert, roles: [ROLES.SUPER_ADMIN] },
     { key: "commands", label: "Commands", icon: IconZap, roles: [ROLES.ORG_ADMIN, ROLES.DEPT_MANAGER] },
     { key: "compliance", label: "Compliance", icon: IconCheckCircle, roles: [ROLES.ORG_ADMIN, ROLES.DEPT_MANAGER] },
     { key: "applications", label: "Applications", icon: IconPackage, roles: [ROLES.ORG_ADMIN] },
@@ -58,8 +62,8 @@ export function getVisibleNavItems(user) {
 // Display layout. Strings are nav item keys (routes unchanged).
 export const NAV_LAYOUT = [
   "overview",
-  { id: "management", label: "Management", icon: IconLayers, children: ["org", "departments", "employees", "devices"] },
-  { id: "security", label: "Security", icon: IconLock, children: ["policies", "compliance", "alerts", "activity"] },
+  { id: "management", label: "Management", icon: IconLayers, children: ["org", "departments", "employees", "devices", "devicemap"] },
+  { id: "security", label: "Security", icon: IconLock, children: ["policies", "compliance", "alerts", "activity", "critical"] },
   { id: "operations", label: "Operations", icon: IconSliders, children: ["commands", "applications", "notifications"] },
   "reports",
   "profile",

@@ -4,6 +4,12 @@ import { useState } from "react";
 import { IconX } from "../../components/icons";
 import { createPolicy, updatePolicy } from "./policyService";
 
+// Current local time as "HH:MM" (the format <input type="time"> expects).
+function currentTimeHHMM() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export function PolicyFormModal({ initial, token, organizationId, onClose, onSaved }) {
   const blank = {
     name: "", policy_code: "", description: "",
@@ -16,7 +22,9 @@ export function PolicyFormModal({ initial, token, organizationId, onClose, onSav
     vpn_required: false, mobile_data_restricted: false,
     kiosk_mode: false, kiosk_package: "", working_hours_start: "", working_hours_end: "",
   };
-  const [form, setForm] = useState(initial ? { ...blank, ...initial } : blank);
+  // New policy: working-hours start is pre-filled with the current time (editable);
+  // the end time stays empty for the admin to set. Editing keeps the saved values.
+  const [form, setForm] = useState(initial ? { ...blank, ...initial } : { ...blank, working_hours_start: currentTimeHHMM() });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,6 +39,11 @@ export function PolicyFormModal({ initial, token, organizationId, onClose, onSav
     setError("");
     try {
       const payload = { ...form, organization_id: organizationId };
+      // Working hours need both times: a pre-filled start without an end means "no schedule".
+      if (form.working_hours_end && !form.working_hours_start) {
+        throw new Error("Please set a working-hours start time (or clear the end time).");
+      }
+      if (!form.working_hours_end) payload.working_hours_start = "";
       if (initial) await updatePolicy(token, initial.id, payload);
       else await createPolicy(token, payload);
       onSaved();
@@ -79,9 +92,9 @@ export function PolicyFormModal({ initial, token, organizationId, onClose, onSav
             {checkbox("password_required", "Password required")}
           </div>
           <div style={{ display: "flex", gap: "0.5rem" }}>
-            <input type="number" placeholder="Min length" value={form.password_min_length} onChange={(e) => set("password_min_length", e.target.value)} />
-            <input type="number" placeholder="Max failed attempts" value={form.max_failed_attempts} onChange={(e) => set("max_failed_attempts", e.target.value)} />
-            <input type="number" placeholder="Auto-lock (minutes)" value={form.auto_lock_timeout_minutes} onChange={(e) => set("auto_lock_timeout_minutes", e.target.value)} />
+            <input type="number" min="4" max="16" step="1" placeholder="Min length (4-16)" value={form.password_min_length} onChange={(e) => set("password_min_length", e.target.value)} />
+            <input type="number" min="1" max="20" step="1" placeholder="Max failed attempts (1-20)" value={form.max_failed_attempts} onChange={(e) => set("max_failed_attempts", e.target.value)} />
+            <input type="number" min="1" max="1440" step="1" placeholder="Auto-lock (minutes)" value={form.auto_lock_timeout_minutes} onChange={(e) => set("auto_lock_timeout_minutes", e.target.value)} />
           </div>
 
           <p style={{ fontSize: "0.78rem", color: "var(--teal)", margin: "0.9rem 0 0.3rem", fontWeight: 600 }}>Application Policy</p>
@@ -99,21 +112,6 @@ export function PolicyFormModal({ initial, token, organizationId, onClose, onSav
             <input type="time" value={form.working_hours_start || ""} onChange={(e) => set("working_hours_start", e.target.value)} />
             <span>–</span>
             <input type="time" value={form.working_hours_end || ""} onChange={(e) => set("working_hours_end", e.target.value)} />
-          </div>
-
-          <p style={{ fontSize: "0.78rem", color: "var(--teal)", margin: "0.9rem 0 0.3rem", fontWeight: 600 }}>Network Policy</p>
-          <div className="policy-checkbox-grid">
-            {checkbox("vpn_required", "VPN required")}
-            {checkbox("mobile_data_restricted", "Restrict mobile data")}
-          </div>
-          <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", margin: "0.2rem 0 0" }}>
-            Note: VPN/proxy enforcement is recorded here but not yet wired to an on-device action.
-          </p>
-
-          <p style={{ fontSize: "0.78rem", color: "var(--teal)", margin: "0.9rem 0 0.3rem", fontWeight: 600 }}>Security Policy</p>
-          <div className="policy-checkbox-grid">
-            {checkbox("root_detection_enabled", "Root detection")}
-            {checkbox("developer_options_disabled", "Disable developer options")}
           </div>
 
           {error && <p className="error-text">{error}</p>}

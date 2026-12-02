@@ -1,16 +1,20 @@
 // Notification center: send / schedule notifications, stats, history with cancel / resend.
 
 import { useEffect, useState } from "react";
+import { RefreshButton } from "../../components/common/RefreshButton";
 import { KpiCard } from "../../components/common/KpiCard";
 import { getDepartments } from "../departments/departmentService";
 import {
   cancelNotification,
+  getDeviceRequests,
   getNotificationStats,
   getNotifications,
   resendNotification,
   scheduleNotification,
   sendNotification,
 } from "./notificationService";
+import { formatDateTime } from "../../utils/dateFormat";
+import { markRequestsSeen } from "../../utils/requestsSeen";
 
 export function NotificationCenterView({ token, devices, organizationId }) {
   const [title, setTitle] = useState("");
@@ -30,11 +34,13 @@ export function NotificationCenterView({ token, devices, organizationId }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(null);
+  const [requests, setRequests] = useState([]);
 
   function load() {
     const params = { page, limit: 30 };
     if (statusFilter) params.status = statusFilter;
-    Promise.all([getNotifications(token, params), getNotificationStats(token)])
+    getDeviceRequests(token).then((r) => { setRequests(r.requests); markRequestsSeen(token, r.requests); }).catch(() => {});
+    return Promise.all([getNotifications(token, params), getNotificationStats(token)])
       .then(([n, s]) => { setSent(n.notifications); setTotal(n.total); setStats(s); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -110,7 +116,10 @@ export function NotificationCenterView({ token, devices, organizationId }) {
 
   return (
     <section>
-      <h2>Notification center</h2>
+      <div className="dash-header-row">
+        <h2 style={{ border: "none", margin: 0 }}>Notification center</h2>
+        <RefreshButton onRefresh={load} />
+      </div>
 
       {stats && (
         <div className="kpi-grid" style={{ marginBottom: "1.2rem" }}>
@@ -119,7 +128,24 @@ export function NotificationCenterView({ token, devices, organizationId }) {
           <KpiCard label="Scheduled" value={stats.scheduled} />
           <KpiCard label="Delivered" value={stats.delivered} />
           <KpiCard label="Failed" value={stats.failed} />
-          <KpiCard label="Acknowledged" value={stats.acknowledged} />
+        </div>
+      )}
+
+      {requests.length > 0 && (
+        <div className="policy-panel" style={{ marginBottom: "1.5rem" }}>
+          <h3 style={{ marginTop: 0 }}>Device requests</h3>
+          <div className="table-scroll"><table>
+            <thead><tr><th>When</th><th>Type</th><th>Details</th></tr></thead>
+            <tbody>
+              {requests.map((r) => (
+                <tr key={r.id}>
+                  <td>{formatDateTime(r.created_at)}</td>
+                  <td>{r.type}</td>
+                  <td>{r.details || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
         </div>
       )}
 
@@ -206,7 +232,7 @@ export function NotificationCenterView({ token, devices, organizationId }) {
                 <td>{n.target_device_uid || n.department_name || "Everyone"}</td>
                 <td>{n.priority}</td>
                 <td>{n.sent_by_name || "—"}</td>
-                <td>{n.status === "scheduled" ? `Scheduled: ${new Date(n.scheduled_at).toLocaleString()}` : n.sent_at ? new Date(n.sent_at).toLocaleString() : "—"}</td>
+                <td>{n.status === "scheduled" ? `Scheduled: ${formatDateTime(n.scheduled_at)}` : n.sent_at ? formatDateTime(n.sent_at) : "—"}</td>
                 <td><span className={`badge ${statusBadgeClass(n.status)}`}>{n.status}{n.device_count != null && n.status === "delivered" ? ` (${n.device_count})` : ""}</span></td>
                 <td className="actions">
                   {n.status === "scheduled" && <button disabled={acting !== null} onClick={() => handleCancel(n)}>Cancel</button>}

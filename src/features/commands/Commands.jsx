@@ -1,10 +1,12 @@
 // Command center: send commands to selected devices; pending / completed / failed history with cancel / retry.
 
 import { useEffect, useState } from "react";
+import { RefreshButton } from "../../components/common/RefreshButton";
 import { getDepartments } from "../departments/departmentService";
 import { getDevices } from "../devices/deviceService";
 import { getAllOrganizations } from "../organizations/organizationService";
-import { cancelCommand, getActivityLogs, retryCommand, sendCommandMulti } from "./commandService";
+import { cancelCommand, getActivityLogs, resendCommand, retryCommand, sendCommandMulti } from "./commandService";
+import { formatDateTime } from "../../utils/dateFormat";
 
 export function CommandCenterView({ token, organizationId, isSuperAdmin, showToast }) {
   const [tab, setTab] = useState("pending");
@@ -31,7 +33,7 @@ export function CommandCenterView({ token, organizationId, isSuperAdmin, showToa
     const params = { tab, page, limit: 30 };
     if (search) params.search = search;
     if (commandTypeFilter) params.command_type = commandTypeFilter;
-    getActivityLogs(token, params)
+    return getActivityLogs(token, params)
       .then((data) => { setCommands(data.commands); setTotal(data.total); })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
@@ -99,6 +101,7 @@ export function CommandCenterView({ token, organizationId, isSuperAdmin, showToa
     setActing(cmd.id);
     try {
       await cancelCommand(token, cmd.id);
+      showToast("Command cancelled");
       load();
     } catch (err) {
       showToast(err.message, true);
@@ -120,6 +123,19 @@ export function CommandCenterView({ token, organizationId, isSuperAdmin, showToa
     }
   }
 
+  async function handleResend(cmd) {
+    setActing(cmd.id);
+    try {
+      await resendCommand(token, cmd.id);
+      showToast("Command resent");
+      load();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setActing(null);
+    }
+  }
+
   function statusLabel(status) {
     if (status === "pending") return "Pending";
     if (status === "sent") return "Delivered";
@@ -131,7 +147,10 @@ export function CommandCenterView({ token, organizationId, isSuperAdmin, showToa
 
   return (
     <section>
-      <h2>Command Center</h2>
+      <div className="dash-header-row">
+        <h2 style={{ border: "none", margin: 0 }}>Command Center</h2>
+        <RefreshButton onRefresh={load} />
+      </div>
 
       {!isSuperAdmin ? (
         <div className="policy-panel" style={{ marginBottom: "1.2rem" }}>
@@ -211,7 +230,7 @@ export function CommandCenterView({ token, organizationId, isSuperAdmin, showToa
                 <td>{c.device_uid}</td>
                 <td>{c.employee_full_name || c.employee_name || "—"}</td>
                 <td>{c.admin_name || "System"}</td>
-                <td>{new Date(c.issued_at).toLocaleString()}</td>
+                <td>{formatDateTime(c.issued_at)}</td>
                 <td>
                   <span className={`badge ${c.status === "executed" ? "active" : c.status === "failed" ? "suspended" : "setup"}`}>{statusLabel(c.status)}</span>
                   {c.error_message && <div style={{ fontSize: "0.7rem", color: "var(--danger)", marginTop: "0.2rem" }}>{c.error_message}</div>}
@@ -219,6 +238,7 @@ export function CommandCenterView({ token, organizationId, isSuperAdmin, showToa
                 {!isSuperAdmin && (
                   <td className="actions">
                     {c.status === "pending" && <button disabled={acting !== null} onClick={() => handleCancel(c)}>Cancel</button>}
+                    {c.status === "executed" && !["block_app", "unblock_app", "install_app", "uninstall_app"].includes(c.command_type) && <button disabled={acting !== null} onClick={() => handleResend(c)}>Resend</button>}
                     {c.status === "failed" && <button disabled={acting !== null} onClick={() => handleRetry(c)}>Retry</button>}
                   </td>
                 )}

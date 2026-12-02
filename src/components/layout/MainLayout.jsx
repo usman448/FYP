@@ -2,7 +2,7 @@
 //
 // Also owns the data several pages share (device list and policies) and
 // the toast used for command / action feedback.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import AppRoutes from "../../routes/AppRoutes";
@@ -12,6 +12,9 @@ import { getRoleLabel } from "../../config/roles";
 import { getUserInitials } from "../../utils/formatters";
 import { getDevices, getDeviceStats } from "../../features/devices/deviceService";
 import { getPolicies } from "../../features/policies/policyService";
+import { getDeviceRequests } from "../../features/notifications/notificationService";
+import { getSettings } from "../../features/settings/settingsService";
+import { setDateSettings } from "../../utils/dateFormat";
 
 export default function MainLayout({ token, user, onLogout }) {
   const [page, setPage] = usePageNavigation();
@@ -22,6 +25,8 @@ export default function MainLayout({ token, user, onLogout }) {
   const [toast, setToast] = useState(null);
   const [policies, setPolicies] = useState([]);
   const [navOpen, setNavOpen] = useState(false);
+  // Date/time display follows the organization's Settings → General; pages render once it is loaded.
+  const [datePrefsReady, setDatePrefsReady] = useState(!!user.is_super_admin);
 
   async function loadPolicies() {
     try {
@@ -55,6 +60,40 @@ export default function MainLayout({ token, user, onLogout }) {
   useEffect(() => {
     loadDevices();
     loadPolicies();
+    if (!user.is_super_admin) {
+      getSettings(token, user.organization_id)
+        .then((s) => setDateSettings(s))
+        .catch(() => {})
+        .finally(() => setDatePrefsReady(true));
+    }
+  }, []);
+
+  // Pop-up for new requests sent from devices (unenroll request, support ticket).
+  // The first fetch only sets the baseline, so old requests don't pop up on login.
+  const lastRequestId = useRef(null);
+  useEffect(() => {
+    if (user.is_super_admin || (user.role !== "OrganizationAdmin" && user.role !== "DepartmentManager")) return;
+    let stopped = false;
+    async function checkRequests() {
+      try {
+        const { requests } = await getDeviceRequests(token);
+        if (stopped) return;
+        const maxId = requests.reduce((m, r) => Math.max(m, r.id), 0);
+        if (lastRequestId.current !== null) {
+          const fresh = requests.filter((r) => r.id > lastRequestId.current);
+          if (fresh.length > 0) {
+            const r = fresh[0];
+            showToast(`New ${r.type}${r.details ? ": " + r.details : ""}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ""}`);
+          }
+        }
+        if (lastRequestId.current === null || maxId > lastRequestId.current) lastRequestId.current = maxId;
+      } catch (err) {
+        // silent — retries on the next tick
+      }
+    }
+    checkRequests();
+    const timer = setInterval(checkRequests, 30000);
+    return () => { stopped = true; clearInterval(timer); };
   }, []);
 
   // Mobile drawer: Escape se band ho, aur khula ho to page scroll lock rahe.
@@ -71,6 +110,16 @@ export default function MainLayout({ token, user, onLogout }) {
   function showToast(message, isError = false) {
     setToast({ message, isError });
     setTimeout(() => setToast(null), 3500);
+  }
+
+  // Every page's "Refresh" button also reloads the shared lists (devices,
+  // policies), so no page is left showing stale data.
+  function handleRefreshClick(e) {
+    const btn = e.target.closest && e.target.closest("button");
+    if (btn && btn.textContent.trim().endsWith("Refresh")) {
+      loadDevices();
+      loadPolicies();
+    }
   }
 
   const visibleNavItems = getVisibleNavItems(user);
@@ -90,7 +139,7 @@ export default function MainLayout({ token, user, onLogout }) {
         userInitials={userInitials}
       />
 
-      <div className="main-area">
+      <div className="main-area" onClickCapture={handleRefreshClick}>
         <Header
           token={token}
           user={user}
@@ -99,7 +148,7 @@ export default function MainLayout({ token, user, onLogout }) {
           onLogout={onLogout}
           onMenuClick={() => setNavOpen(true)}
         />
-        <AppRoutes
+        {datePrefsReady && <AppRoutes
           page={page}
           setPage={setPage}
           token={token}
@@ -107,8 +156,9 @@ export default function MainLayout({ token, user, onLogout }) {
           devices={devices}
           policies={policies}
           loadPolicies={loadPolicies}
+          refreshShared={() => Promise.all([loadDevices(), loadPolicies()])}
           showToast={showToast}
-        />
+        />}
       </div>
 
       {toast && (

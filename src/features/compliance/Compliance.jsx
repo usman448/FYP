@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { KpiCard } from "../../components/common/KpiCard";
 import { forceSyncDevice, getCompliance, getComplianceSummary } from "./complianceService";
+import { formatDateTime } from "../../utils/dateFormat";
 
 export function ComplianceView({ token, organizationId, isSuperAdmin, showToast }) {
   const [rows, setRows] = useState([]);
@@ -62,11 +63,12 @@ export function ComplianceView({ token, organizationId, isSuperAdmin, showToast 
 
       {summary && (
         <div className="kpi-grid" style={{ marginBottom: "1.2rem" }}>
-          <KpiCard label="Total Devices" value={summary.total_devices} />
+          <KpiCard label="Devices with Policy" value={summary.total_devices} />
           <KpiCard label="Compliant" value={summary.compliant_devices} />
           <KpiCard label="Non-Compliant" value={summary.non_compliant_devices} />
           <KpiCard label="Pending Sync" value={summary.pending_sync} />
           <KpiCard label="Failed Policies" value={summary.failed_policies} />
+          <KpiCard label="No Policy" value={summary.unassigned_devices ?? 0} />
           <KpiCard label="Compliance %" value={`${summary.compliance_percentage}%`} />
         </div>
       )}
@@ -79,7 +81,7 @@ export function ComplianceView({ token, organizationId, isSuperAdmin, showToast 
           <option value="non-compliant">Non-Compliant</option>
           <option value="pending-sync">Pending Sync</option>
           <option value="policy-failed">Policy Failed</option>
-          <option value="unknown">Unknown</option>
+          <option value="no-policy">No Policy</option>
         </select>
         <button type="submit">Search</button>
         <button type="button" className="ghost-dark" onClick={load}>Refresh</button>
@@ -87,7 +89,7 @@ export function ComplianceView({ token, organizationId, isSuperAdmin, showToast 
 
       {loading && <p>Loading...</p>}
       {error && <p className="error-text">{error}</p>}
-      {!loading && rows.length === 0 && <p className="empty-state">No devices with a policy assignment yet.</p>}
+      {!loading && rows.length === 0 && <p className="empty-state">No devices found.</p>}
       {!loading && rows.length > 0 && (
         <div className="table-scroll"><table>
           <thead>
@@ -102,7 +104,7 @@ export function ComplianceView({ token, organizationId, isSuperAdmin, showToast 
                 <td>{r.policy_name || "—"}</td>
                 <td>{r.policy_version || "—"}</td>
                 <td><span className={`badge ${badgeClass(r.compliance_status)}`}>{r.compliance_status}</span></td>
-                <td>{r.last_seen ? new Date(r.last_seen).toLocaleString() : "Never"}</td>
+                <td>{r.last_seen ? formatDateTime(r.last_seen) : "Never"}</td>
                 <td className="actions">
                   <button disabled={syncing !== null} onClick={() => handleForceSync(r)}>{syncing === r.device_uid ? "Syncing..." : "Force Sync"}</button>
                 </td>
